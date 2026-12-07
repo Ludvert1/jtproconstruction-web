@@ -950,7 +950,7 @@ const REVIEWS = [];
 
   /* ---- estimate times (booked through JTProQuotes: no double booking,
          goes straight onto the Google Calendar) ---- */
-  var BOOK_API = "https://www.s-i-quotespro.com/api/book";
+  var BOOK_API = "https://www.s-i-quotespro.com/api/contact?book=1";
   var slotSel = $("#f-slot");
   function loadSlots(keep){
     fetch(BOOK_API, { cache:"no-store" }).then(function(r){ return r.json(); }).then(function(d){
