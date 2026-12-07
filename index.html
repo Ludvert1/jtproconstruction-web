@@ -559,6 +559,10 @@ footer a:hover{color:var(--gold-2)}
             </div>
           </div>
           <div class="fld">
+            <label for="f-slot">Pick a time for your free on-site estimate</label>
+            <select id="f-slot" name="slot"><option value="">Loading open times…</option></select>
+          </div>
+          <div class="fld">
             <label for="f-details">Tell us about the job</label>
             <textarea id="f-details" name="details" placeholder="Rough size, what's there now, anything you've already noticed (water damage, uneven floor, etc.)"></textarea>
           </div>
@@ -945,6 +949,27 @@ const REVIEWS = [];
       '<p style="margin-top:16px"><a class="btn btn-navy" href="' + CONFIG.googleReviewLink + '" target="_blank" rel="noopener">Leave a Google review</a></p></div>';
   }
 
+  /* ---- estimate times (booked through JTProQuotes: no double booking,
+         goes straight onto the Google Calendar) ---- */
+  var BOOK_API = "https://www.s-i-quotespro.com/api/book";
+  var slotSel = $("#f-slot");
+  function loadSlots(keep){
+    fetch(BOOK_API, { cache:"no-store" }).then(function(r){ return r.json(); }).then(function(d){
+      var list = (d && d.slots) || [];
+      var h = '<option value="">No time yet, text me to set one</option>';
+      var lastDay = "";
+      list.forEach(function(x){
+        var day = x.label.split(",").slice(0,2).join(",");
+        if(day !== lastDay){ if(lastDay) h += "</optgroup>"; h += '<optgroup label="' + day + '">'; lastDay = day; }
+        h += '<option value="' + x.slot + '">' + x.label + '</option>';
+      });
+      if(lastDay) h += "</optgroup>";
+      slotSel.innerHTML = h;
+      if(keep) slotSel.value = keep;
+    }).catch(function(){ slotSel.innerHTML = '<option value="">No time yet, text me to set one</option>'; });
+  }
+  loadSlots();
+
   /* ---- booking form (Web3Forms) ---- */
   var form = $("#bookform"), msg = $("#f-msg"), sub = $("#f-submit");
   form.addEventListener("submit", function(e){
@@ -962,9 +987,33 @@ const REVIEWS = [];
       return;
     }
     sub.disabled = true; sub.textContent = "Sending…";
+    var slot = slotSel.value, booked = "";
+    var booking = !slot ? Promise.resolve() : fetch(BOOK_API, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({
+        slot: slot, name: name, phone: phone, city: city, email: $("#f-email").value.trim(),
+        service: $("#f-service").value, details: $("#f-details").value.trim(),
+        botcheck: form.querySelector('[name="botcheck"]').checked ? "1" : "" }) })
+      .then(function(r){ return r.json().then(function(d){ return { ok: r.ok, status: r.status, d: d }; }); })
+      .then(function(x){
+        if(x.ok){ booked = x.d.label || ""; return; }
+        if(x.status === 409){ var err = new Error("taken"); err.taken = true; err.text = x.d.error; throw err; }
+        // Booking service down: still send the request, we'll text to set a time.
+      });
+    booking.then(sendRequest, function(err){
+      if(err && err.taken){
+        msg.className = "msg err";
+        msg.textContent = err.text || "That time was just taken. Please pick another one.";
+        loadSlots();
+        sub.disabled = false; sub.textContent = "Request My Free Estimate";
+        return;
+      }
+      sendRequest();
+    });
+    function sendRequest(){
     var fd = new FormData(form);
+    fd.delete("slot");
+    if(booked) fd.append("appointment", booked + " (booked online, on the calendar)");
     fd.append("access_key", CONFIG.web3formsKey);
-    fd.append("subject", "New free-estimate request — " + name + " (" + city + ")");
+    fd.append("subject", "New free-estimate request — " + name + " (" + city + ")" + (booked ? " · " + booked : ""));
     fd.append("from_name", "JTProconstruction website");
     fetch("https://api.web3forms.com/submit", { method:"POST", body: fd })
       .then(function(r){ return r.json(); })
@@ -972,7 +1021,10 @@ const REVIEWS = [];
         if(d.success){
           form.reset();
           msg.className = "msg ok";
-          msg.textContent = "Got it, " + name + ". We'll text you within one business hour to confirm a time. Need us sooner? Call 713-835-8245.";
+          loadSlots();
+          msg.textContent = booked
+            ? "You're booked, " + name + ": " + booked + ". We'll text you to confirm the address. Need to change it? Call or text 713-835-8245."
+            : "Got it, " + name + ". We'll text you within one business hour to confirm a time. Need us sooner? Call 713-835-8245.";
         } else { throw new Error("send failed"); }
       })
       .catch(function(){
@@ -985,6 +1037,7 @@ const REVIEWS = [];
         if(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)){ window.location.href = sms; }
       })
       .finally(function(){ sub.disabled = false; sub.textContent = "Request My Free Estimate"; });
+    }
   });
 })();
 </script>
